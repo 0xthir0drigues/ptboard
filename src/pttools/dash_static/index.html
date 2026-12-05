@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red Team - Revisão de Findings</title>
+<style>
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("/static/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("/static/fonts/JetBrainsMono-SemiBold.woff2") format("woff2");
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("/static/fonts/JetBrainsMono-Bold.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+  }
+  :root {
+    --bg: #10141c;
+    --bg-2: #182033;
+    --bg-3: #222c42;
+    --line: #31415f;
+    --text: #f4f7fb;
+    --muted: #9aadc8;
+    --red: #ff4d4d;
+    --amber: #ffb020;
+    --green: #3ddc97;
+    --cyan: #2ee0d0;
+    --blue: #5aa7ff;
+    --violet: #b07cff;
+    --rose: #ff7a9c;
+    --crit: #ff4d4d;
+    --alta: #ff8a3d;
+    --media: #ffd15c;
+    --baixa: #3ec6ff;
+    --info: #b7a0ff;
+    --shadow: 0 18px 50px rgba(0, 0, 0, .35);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background:
+      radial-gradient(900px 420px at 0% -10%, rgba(255, 77, 77, .22), transparent 55%),
+      radial-gradient(800px 380px at 100% 0%, rgba(46, 224, 208, .14), transparent 50%),
+      radial-gradient(700px 400px at 80% 100%, rgba(176, 124, 255, .12), transparent 45%),
+      var(--bg);
+    color: var(--text);
+    font: 13.5px/1.5 "JetBrains Mono", Consolas, monospace;
+  }
+  button, select, input { font: inherit; color: inherit; }
+  button {
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--cyan); }
+  button.primary { background: var(--red); border-color: var(--red); color: #fff; }
+  button.btn-md { background: #0e6e78; border-color: #1aa8b3; color: #e7fffd; }
+  button.btn-pdf { background: #5a3cae; border-color: #b07cff; color: #f6f0ff; }
+  button:disabled { opacity: .45; cursor: default; }
+  select, input[type="search"], input[type="text"] {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 7px 10px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(17, 14, 12, .9);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  header:before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 4px;
+    background: linear-gradient(90deg, var(--red), var(--amber) 28%, var(--cyan) 58%, var(--violet));
+  }
+  .mark {
+    font-weight: 600;
+    letter-spacing: 0;
+    font-size: 15px;
+    color: var(--red);
+    white-space: nowrap;
+  }
+  .sub { color: var(--muted); font-size: 12px; }
+  header .grow { flex: 1; }
+  .toolbar, .stats {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 10px 18px;
+  }
+  .stats { padding-top: 0; }
+  .chip {
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    padding: 3px 10px;
+    color: var(--muted);
+    font-size: 12px;
+    background: var(--bg-2);
+  }
+  .chip strong { color: var(--text); font-weight: 600; }
+  .chip.c-red { border-color: #ff4d4d; color: #ffb4b4; }
+  .chip.c-amber { border-color: #ffb020; color: #ffe0a8; }
+  .chip.c-green { border-color: #3ddc97; color: #b8ffe0; }
+  .chip.c-cyan { border-color: #2ee0d0; color: #c8fff8; }
+  .chip.c-violet { border-color: #b07cff; color: #ead9ff; }
+  .chip.c-rose { border-color: #ff7a9c; color: #ffd0dc; }
+  .chip.c-blue { border-color: #5aa7ff; color: #d5e8ff; }
+  main {
+    display: grid;
+    grid-template-columns: 390px 1fr;
+    gap: 0;
+    min-height: calc(100vh - 148px);
+    border-top: 1px solid var(--line);
+  }
+  .list, .detail { min-height: 420px; }
+  .list { border-right: 1px solid var(--line); }
+  .item {
+    display: grid;
+    grid-template-columns: 18px 4px 1fr;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .item:hover, .item.on { background: #1c2942; }
+  .sevbar { border-radius: 4px; }
+  .sev-Crítica { background: var(--crit); }
+  .sev-Alta { background: var(--alta); }
+  .sev-Média { background: var(--media); }
+  .sev-Baixa { background: var(--baixa); }
+  .sev-Informativa { background: var(--info); }
+  .idline { color: var(--muted); font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; }
+  .title { font-weight: 650; margin: 2px 0; }
+  .meta { color: var(--muted); font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .tag {
+    border-radius: 3px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+  }
+  .tag.pub { color: #05281a; background: var(--green); border-color: var(--green); }
+  .tag.rev { color: #2a1c00; background: var(--amber); border-color: var(--amber); }
+  .tag.drop { color: #ffd0dc; border-color: var(--rose); }
+  .tag.bad { color: #fff; background: #c4314b; border-color: #c4314b; }
+  .tag.track-interno-ad { color: #042824; background: #2ee0d0; border-color: #2ee0d0; }
+  .tag.track-web-apis { color: #1b1030; background: #c9a6ff; border-color: #c9a6ff; }
+  .tag.sev-Crítica { background: #ff4d4d; color: #2a0000; border-color: #ff4d4d; }
+  .tag.sev-Alta { background: #ff8a3d; color: #2a1200; border-color: #ff8a3d; }
+  .tag.sev-Média { background: #ffd15c; color: #2a2200; border-color: #ffd15c; }
+  .tag.sev-Baixa { background: #3ec6ff; color: #04202a; border-color: #3ec6ff; }
+  .tag.sev-Informativa { background: #b7a0ff; color: #1b1030; border-color: #b7a0ff; }
+  .block.tone-amber h3 { color: var(--amber); }
+  .block.tone-blue h3 { color: var(--blue); }
+  .block.tone-cyan h3 { color: var(--cyan); }
+  .block.tone-teal h3 { color: #7dffe8; }
+  .block.tone-rose h3 { color: var(--rose); }
+  .block.tone-green h3 { color: var(--green); }
+  .block.tone-violet h3 { color: var(--violet); }
+  .block.tone-term pre, .block.tone-term .prose {
+    background: #07140f;
+    color: #b6ffcf;
+    border-color: #1d6b45;
+  }
+  .detail { padding: 18px 22px 40px; }
+  .detail h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+  .block { margin: 14px 0; }
+  .block h3 {
+    margin: 0 0 6px;
+    font-size: 11px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  pre, .prose {
+    margin: 0;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12.5px;
+  }
+  .banner {
+    background: #3a201c;
+    border: 1px solid #8a4036;
+    color: #ffd2c8;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin: 10px 0;
+  }
+  .toast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    padding: 12px 14px;
+    border-radius: 6px;
+    max-width: 420px;
+    display: none;
+  }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  .empty { color: var(--muted); padding: 28px 18px; }
+  @media (max-width: 980px) {
+    main { grid-template-columns: 1fr; }
+    .list { border-right: 0; border-bottom: 1px solid var(--line); }
+    .cols { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">Red Team - Revisão de Findings</div>
+  <div class="grow"></div>
+  <select id="engagement"></select>
+  <select id="phase" title="Fase do engagement"></select>
+  <button id="exp-md" class="btn-md" type="button">Markdown</button>
+  <button id="exp-pdf" class="btn-pdf" type="button">PDF</button>
+  <button id="pull" type="button">Puxar do Kali</button>
+  <button id="publish" class="primary" type="button">Publicar selecionados</button>
+</header>
+<div class="toolbar">
+  <input id="q" type="search" placeholder="Buscar título, host, CWE, técnica">
+  <select id="f-track"><option value="">Trilha</option></select>
+  <select id="f-sev"><option value="">Severidade</option></select>
+  <select id="f-status"><option value="">Status</option></select>
+  <select id="f-decision"><option value="">Decisão</option></select>
+  <label class="chip"><input id="f-secret" type="checkbox"> só com segredo</label>
+</div>
+<div class="stats" id="stats"></div>
+<main>
+  <section class="list" id="list"></section>
+  <section class="detail" id="detail"><div class="empty">Selecione um achado.</div></section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const TOKEN = "%%PT_TOKEN%%";
+const state = { meta: null, data: null, selected: null, checked: new Set() };
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.style.display = "block";
+  el.textContent = msg;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.style.display = "none"; }, 4500);
+}
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || "GET",
+    headers: {
+      "X-PT-Token": TOKEN,
+      ...(opts.body ? { "Content-Type": "application/json" } : {})
+    },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { error: text }; }
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+function root() {
+  return document.getElementById("engagement").value;
+}
+function decisionClass(d) {
+  if (d === "publicado") return "pub";
+  if (d === "revisado") return "rev";
+  if (d === "descartado") return "drop";
+  return "";
+}
+function filtered() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const track = document.getElementById("f-track").value;
+  const sev = document.getElementById("f-sev").value;
+  const status = document.getElementById("f-status").value;
+  const decision = document.getElementById("f-decision").value;
+  const secret = document.getElementById("f-secret").checked;
+  return (state.data?.findings || []).filter(f => {
+    if (track && f.track !== track) return false;
+    if (sev && f.severity !== sev) return false;
+    if (status && f.status !== status) return false;
+    if (decision && f.decision !== decision) return false;
+    if (secret && !f.secret) return false;
+    if (!q) return true;
+    const blob = [f.id, f.title, f.host, f.cwe, ...(f.mitre || []), f.command, f.description].join(" ").toLowerCase();
+    return blob.includes(q);
+  });
+}
+function renderStats() {
+  const c = state.data?.counts || {};
+  const eng = state.data?.engagement;
+  document.getElementById("stats").innerHTML = eng ? `
+    <span class="chip c-red"><strong>${esc(eng.coop)}</strong> ${esc(eng.ciclo)}</span>
+    <span class="chip c-amber">achados <strong>${c.findings || 0}</strong></span>
+    <span class="chip c-green">publicados <strong>${c.published || 0}</strong></span>
+    <span class="chip c-cyan">hosts <strong>${c.hosts || 0}</strong></span>
+    <span class="chip c-violet">a investigar <strong>${c.open_todos || 0}</strong></span>
+    <span class="chip c-rose">segredos no comando <strong>${c.secrets || 0}</strong></span>
+    <span class="chip c-blue">${state.data.notion_linked ? "Notion vinculado" : "Notion ainda sem página"}</span>
+  ` : "";
+}
+function renderList() {
+  const items = filtered();
+  const el = document.getElementById("list");
+  if (!state.data) {
+    el.innerHTML = `<div class="empty">Nenhum engagement nesta máquina. Puxe do Kali ou crie um com ptstate no notebook.</div>`;
+    return;
+  }
+  if (!items.length) {
+    el.innerHTML = `<div class="empty">Nenhum achado neste filtro.</div>`;
+    return;
+  }
+  el.innerHTML = items.map(f => `
+    <article class="item ${state.selected === f.id ? "on" : ""}" data-id="${esc(f.id)}">
+      <input type="checkbox" data-check="${esc(f.id)}" ${state.checked.has(f.id) ? "checked" : ""}>
+      <div class="sevbar sev-${esc(f.severity)}"></div>
+      <div>
+        <div class="idline">${esc(f.id)} · ${esc(f.severity)} · ${esc(f.status)}${f.cvss_score != null ? " · " + f.cvss_score.toFixed(1) : ""}</div>
+        <div class="title">${esc(f.title)}</div>
+        <div class="meta">
+          <span class="tag track-${esc(f.track)}">${esc(f.track)}</span>
+          <span>${esc(f.host || "sem host")}</span>
+          <span class="tag ${decisionClass(f.decision)}">${esc(f.decision)}</span>
+          ${f.stale ? '<span class="tag bad">alterado</span>' : ""}
+          ${f.secret ? '<span class="tag bad">segredo</span>' : ""}
+        </div>
+      </div>
+    </article>
+  `).join("");
+}
+function section(title, body, tone) {
+  return `<div class="block tone-${tone || "blue"}"><h3>${title}</h3><div class="prose">${body || "—"}</div></div>`;
+}
+async function downloadExport(format, ids) {
+  const q = new URLSearchParams({ root: root(), format });
+  if (ids && ids.length) q.set("ids", ids.join(","));
+  const res = await fetch("/api/export?" + q.toString(), { headers: { "X-PT-Token": TOKEN } });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).error || msg; } catch (e) {}
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get("Content-Disposition") || "";
+  const match = /filename="([^"]+)"/.exec(disp);
+  const name = match ? match[1] : ("achados." + (format === "pdf" ? "pdf" : "md"));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  toast("Arquivo " + name + " baixado.");
+}
+function renderDetail() {
+  const el = document.getElementById("detail");
+  const f = (state.data?.findings || []).find(x => x.id === state.selected);
+  if (!f) {
+    el.innerHTML = `<div class="empty">Selecione um achado. Hipótese e rascunho ficam aqui até você publicar.</div>`
+      + hostsAndTodos();
+    return;
+  }
+  const pontos = (f.affected_points && f.affected_points.length) ? f.affected_points : (f.host ? [f.host] : []);
+  el.innerHTML = `
+    <div class="idline">${esc(f.id)} · ${esc(f.track)} · ${esc(f.cwe || "sem CWE")}</div>
+    <h2>${esc(f.title)}</h2>
+    <div class="meta">
+      <span class="tag sev-${esc(f.severity)}">${esc(f.severity)}</span>
+      <span class="tag ${decisionClass(f.decision)}">${esc(f.decision)}</span>
+      ${f.stale ? '<span class="tag bad">conteúdo mudou desde a revisão</span>' : ""}
+      <span>CVSS ${f.cvss_score != null ? f.cvss_score.toFixed(1) : "—"}</span>
+      <span>${esc((f.mitre || []).join(", ") || "sem MITRE")}</span>
+    </div>
+    <div class="actions">
+      <button data-decision="revisado" type="button">Marcar revisado</button>
+      <button data-decision="publicado" class="primary" type="button">Publicar este</button>
+      <button data-decision="descartado" type="button">Descartar</button>
+      <button data-decision="rascunho" type="button">Segurar</button>
+      <select id="set-status">${(state.meta.statuses || []).map(s => `<option ${s === f.status ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+      <button id="apply-status" type="button">Aplicar status</button>
+      <button id="dl-md" class="btn-md" type="button">Markdown</button>
+      <button id="dl-pdf" class="btn-pdf" type="button">PDF</button>
+      <button id="copy-md" type="button">Copiar redação</button>
+    </div>
+    ${section("Cálculo CVSS 4.0", esc(f.cvss_v4 || "—"), "amber")}
+    ${section("Descrição", esc(f.description), "blue")}
+    ${section("Etapa do Teste", esc(f.test_step), "cyan")}
+    ${section("Pontos Afetados", esc(pontos.join("\n")), "teal")}
+    ${section("Impactos", esc(f.impact), "rose")}
+    ${section("Recomendações", esc(f.recommendation), "green")}
+    ${section("Referências", esc((f.references || []).join("\n")), "violet")}
+    <div class="block tone-term"><h3>Comando usado</h3><pre>${esc(f.command || "—")}</pre></div>
+    <div class="block tone-blue"><h3>Evidência</h3><div class="prose">${esc(f.evidence_ref || "—")}</div>
+      ${f.evidence_ref ? `<div class="actions"><button id="load-ev" type="button">Abrir evidência desta cópia</button></div><pre id="ev" hidden></pre>` : ""}
+    </div>
+    ${hostsAndTodos()}
+  `;
+}
+function hostsAndTodos() {
+  const hosts = state.data?.hosts || [];
+  const todos = (state.data?.todos || []).filter(t => t.status === "aberto" || t.status === "em andamento");
+  const hostRows = hosts.map(h => `<tr><td>${esc(h.ip)}</td><td>${esc(h.hostname)}</td><td>${esc(h.os)}</td><td>${esc((h.roles || []).join(", "))}</td></tr>`).join("");
+  const todoRows = todos.map(t => `<tr><td>${esc(t.id)}</td><td>${esc(t.track)}</td><td>${esc(t.status)}</td><td>${esc(t.text)}</td></tr>`).join("");
+  return `<div class="cols">
+    <div class="block tone-cyan"><h3>Hosts</h3><table><thead><tr><th>IP</th><th>Nome</th><th>SO</th><th>Papéis</th></tr></thead><tbody>${hostRows || "<tr><td colspan='4'>nenhum</td></tr>"}</tbody></table></div>
+    <div class="block tone-violet"><h3>A investigar</h3><table><thead><tr><th>ID</th><th>Trilha</th><th>Status</th><th>Item</th></tr></thead><tbody>${todoRows || "<tr><td colspan='4'>nenhum em aberto</td></tr>"}</tbody></table></div>
+  </div>`;
+}
+function fillSelect(id, values, placeholder) {
+  const el = document.getElementById(id);
+  const current = el.value;
+  el.innerHTML = `<option value="">${placeholder}</option>` + values.map(v => `<option>${esc(v)}</option>`).join("");
+  el.value = current;
+}
+async function reload() {
+  if (!root()) return;
+  state.data = await api("/api/state?root=" + encodeURIComponent(root()));
+  const phase = document.getElementById("phase");
+  phase.value = state.data.engagement.status;
+  renderStats();
+  renderList();
+  renderDetail();
+}
+async function boot() {
+  state.meta = await api("/api/meta");
+  const eng = document.getElementById("engagement");
+  const items = state.meta.engagements || [];
+  eng.innerHTML = items.map(e => `<option value="${esc(e.path)}">${esc(e.name || e.path)}</option>`).join("");
+  document.getElementById("phase").innerHTML = (state.meta.phases || []).map(p => `<option>${esc(p)}</option>`).join("");
+  fillSelect("f-track", state.meta.tracks || [], "Trilha");
+  fillSelect("f-sev", state.meta.severities || [], "Severidade");
+  fillSelect("f-status", state.meta.statuses || [], "Status");
+  fillSelect("f-decision", state.meta.decisions || [], "Decisão");
+  const pull = document.getElementById("pull");
+  pull.disabled = !state.meta.drain.ready;
+  pull.title = state.meta.drain.ready
+    ? `${state.meta.drain.ssh} → ${state.meta.drain.remote}`
+    : "Crie ~/.config/pt/drain.env com PT_DRAIN_SSH e PT_DRAIN_REMOTE_DIR";
+  if (items.length) await reload();
+  else {
+    renderList();
+    renderDetail();
+  }
+}
+document.getElementById("engagement").addEventListener("change", () => { state.selected = null; state.checked.clear(); reload().catch(e => toast(e.message)); });
+document.getElementById("phase").addEventListener("change", async (ev) => {
+  try {
+    const res = await api("/api/phase", { method: "POST", body: { root: root(), status: ev.target.value } });
+    toast(res.remote ? "Fase atualizada no Kali e na cópia local." : "Fase atualizada na cópia local. " + (res.detail || ""));
+  } catch (e) { toast(e.message); }
+});
+["q", "f-track", "f-sev", "f-status", "f-decision", "f-secret"].forEach(id => {
+  document.getElementById(id).addEventListener("input", () => { renderList(); });
+  document.getElementById(id).addEventListener("change", () => { renderList(); });
+});
+document.getElementById("list").addEventListener("click", (ev) => {
+  const check = ev.target.closest("[data-check]");
+  if (check) {
+    const id = check.getAttribute("data-check");
+    if (check.checked) state.checked.add(id); else state.checked.delete(id);
+    return;
+  }
+  const item = ev.target.closest(".item");
+  if (!item) return;
+  state.selected = item.getAttribute("data-id");
+  renderList();
+  renderDetail();
+});
+document.getElementById("detail").addEventListener("click", async (ev) => {
+  const decision = ev.target.getAttribute && ev.target.getAttribute("data-decision");
+  const f = (state.data?.findings || []).find(x => x.id === state.selected);
+  try {
+    if (decision && f) {
+      if (decision === "publicado") {
+        const res = await api("/api/publish", { method: "POST", body: { root: root(), ids: [f.id] } });
+        toast(res.rc === 0 ? "Publicado no Notion." : "Fila atualizada, sync retornou " + res.rc);
+      } else {
+        await api("/api/review", { method: "POST", body: { root: root(), id: f.id, decision } });
+        toast("Decisão: " + decision);
+      }
+      await reload();
+      return;
+    }
+    if (ev.target.id === "apply-status" && f) {
+      const status = document.getElementById("set-status").value;
+      const res = await api("/api/status", { method: "POST", body: { root: root(), id: f.id, status } });
+      toast(res.remote ? "Status enviado ao Kali." : "Status gravado na cópia local.");
+      await reload();
+      return;
+    }
+    if ((ev.target.id === "dl-md" || ev.target.id === "dl-pdf") && f) {
+      await downloadExport(ev.target.id === "dl-pdf" ? "pdf" : "md", [f.id]);
+      return;
+    }
+    if (ev.target.id === "copy-md" && f) {
+      const text = await fetch("/api/export?format=text&root=" + encodeURIComponent(root()) + "&id=" + encodeURIComponent(f.id), {
+        headers: { "X-PT-Token": TOKEN }
+      }).then(r => r.text());
+      await navigator.clipboard.writeText(text);
+      toast("Redação copiada.");
+      return;
+    }
+    if (ev.target.id === "load-ev" && f) {
+      const res = await fetch("/api/artifact?root=" + encodeURIComponent(root()) + "&rel=" + encodeURIComponent(f.evidence_ref), {
+        headers: { "X-PT-Token": TOKEN }
+      });
+      const box = document.getElementById("ev");
+      box.hidden = false;
+      box.textContent = res.ok ? await res.text() : (await res.json()).error;
+    }
+  } catch (e) { toast(e.message); }
+});
+async function exportFromHeader(format) {
+  const ids = state.checked.size
+    ? [...state.checked]
+    : (state.data?.findings || []).map(f => f.id);
+  if (!ids.length) { toast("Não há achados para exportar."); return; }
+  await downloadExport(format, ids);
+}
+document.getElementById("exp-md").addEventListener("click", () => exportFromHeader("md").catch(e => toast(e.message)));
+document.getElementById("exp-pdf").addEventListener("click", () => exportFromHeader("pdf").catch(e => toast(e.message)));
+document.getElementById("publish").addEventListener("click", async () => {
+  const ids = [...state.checked];
+  if (!ids.length) { toast("Marque achados na lista."); return; }
+  try {
+    const res = await api("/api/publish", { method: "POST", body: { root: root(), ids } });
+    toast(res.rc === 0 ? ids.length + " achado(s) publicado(s)." : "Sync retornou " + res.rc);
+    state.checked.clear();
+    await reload();
+  } catch (e) { toast(e.message); }
+});
+document.getElementById("pull").addEventListener("click", async () => {
+  const btn = document.getElementById("pull");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/pull", { method: "POST", body: {} });
+    toast(res.rc === 0 ? "Estado puxado do Kali." : "Puxada falhou. " + (res.log || "").slice(-180));
+    state.meta = await api("/api/meta");
+    const eng = document.getElementById("engagement");
+    const current = eng.value;
+    eng.innerHTML = (state.meta.engagements || []).map(e => `<option value="${esc(e.path)}">${esc(e.name || e.path)}</option>`).join("");
+    if ([...eng.options].some(o => o.value === current)) eng.value = current;
+    await reload();
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = !state.meta.drain.ready; }
+});
+boot().catch(e => toast(e.message));
+</script>
+</body>
+</html>

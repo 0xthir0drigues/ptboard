@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pttools"
+version = "0.2.0"
+description = "Fork do pttools: revisão local no notebook e publicação seletiva no Notion"
+readme = "README.md"
+requires-python = ">=3.9"
+# Sem dependências de runtime: apenas a biblioteca padrao do Python.
+# Isso permite instalar em qualquer Kali novo sem alcançar o PyPI
+# (requisito das redes de cooperativa com FortiGate).
+dependencies = []
+
+[project.scripts]
+ptstate = "pttools.ptstate:main"
+ptsync = "pttools.ptsync:main"
+ptdash = "pttools.ptdash:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

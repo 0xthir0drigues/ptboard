@@ -1,0 +1,14 @@
+[Unit]
+Description=ptsync — sincronização de estado de pentest com o Notion (híbrido)
+After=network-online.target
+
+[Service]
+Type=simple
+# __REPO_PATH__ é substituído pelo pt-bootstrap.sh na instalação
+Environment="PYTHONPATH=__REPO_PATH__/src"
+ExecStart=/usr/bin/python3 -m pttools.ptsync --loop --interval 180
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
