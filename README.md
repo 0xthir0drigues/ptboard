@@ -1,251 +1,187 @@
-# ptboard — fork de revisão
+# ptboard
 
-Fork do `AI Pentesting` para o notebook. O Kali continua gravando com `ptstate`.
-Este diretório roda no WSL: puxa o estado por SSH, mostra um dashboard em
-`127.0.0.1` e só então envia ao Notion o que você marcar como publicado.
+O Kali grava o pentest. O notebook mostra os achados e você decide o que entra
+no Notion. O código, nas duas máquinas, fica em `~/ptboard`. A pasta
+`~/pentest/` guarda os engagements, não o projeto.
+
+O dashboard abre no navegador do Windows em `http://127.0.0.1:8731/`.
+
+## 1. Kali, uma vez
 
 ```bash
 cd ~/ptboard
+chmod +x pt-bootstrap.sh
 ./pt-bootstrap.sh
-cp config/drain.env.example ~/.config/pt/drain.env   # edite SSH e o diretório do Kali
-python3 -m pttools.ptdash
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Abra `http://127.0.0.1:8731/`. O serviço recusa bind fora de localhost.
-
-O `pt-drain.sh` deste fork não chama o Notion. O botão "Puxar do Kali" usa o
-mesmo script. "Publicar" grava a decisão em `.sync/review.json` e roda o
-`ptsync`, que ignora achado sem decisão `publicado`. Se o conteúdo mudar no
-Kali, o hash muda e o item volta a rascunho.
-
-O projeto original, sem essa trava, permanece em `AI Pentesting/`.
-
----
-
-# AI Pentesting — pipeline de estado e sincronização
-
-Pipeline para conduzir pentests assistidos por IA (*Opencode*, *Codex*,
-*Claude Code*) em um Kali, com os dois agentes de pentest (interno/AD e web/APIs),
-mantendo em disco o estado do engagement — achados, *hosts*, fatos a investigar —
-e sincronizando-o de forma incremental com a página do pentest no Notion.
-
-Projetado para ser flexível, ágil e o mais automático possível, resiliente a
-redes de cooperativa com interceptação TLS (*FortiGate*), e reprodutível em
-cada ambiente novo por meio de um único *script* de *bootstrap*.
-
-## Princípios de projeto
-
-- **Zero dependência de *runtime*.** `ptstate` e `ptsync` usam apenas a
-  biblioteca padrão do Python. O *bootstrap* não precisa alcançar o *PyPI* —
-  o que falharia dentro da cooperativa.
-- **Estado append-only.** `findings.jsonl`, `hosts.jsonl` e `todo.jsonl` são
-  gravados em modo *append* atômico; os dois agentes escrevem concorrentemente
-  sem *lock*. O `state.json` é uma projeção derivada, regenerável.
-- **Sincronização declarativa e idempotente.** O `ptsync` reconcilia o estado
-  local com o Notion ("faça o Notion refletir o local"), mantendo um mapa
-  `finding_id → notion_page_id`. Reexecutar nunca duplica.
-- **Kali grava, WSL drena.** O estado nasce no Kali e não depende de
-  `api.notion.com`. O *bootstrap* sonda a rede: se o Notion responde, o
-  `ptsync` local sincroniza; se a sonda volta `BLOCKED`, `BLOCKED_TLS` ou
-  `OFFLINE` (caso real do FortiGate), o autosync local fica desligado e a
-  reconciliação sai do WSL via `pt-drain.sh`. Um repositório git privado
-  continua como fallback opcional, desligado por padrão.
-
-## Arquitetura
-
-```
-opencode/codex/claude-code  (Kali, dentro da cooperativa)
-  ├── agente pentest-interno-ad ─┐
-  └── agente pentest-web-apis ───┤  invocam ptstate (verbos determinísticos)
-                                 ▼
-   ~/pentest/<coop>-<ciclo>/     (estado local: fonte da verdade)
-     ├── engagement.json         metadados
-     ├── findings.jsonl          append-only
-     ├── hosts.jsonl             append-only
-     ├── todo.jsonl              append-only
-     ├── state.json              projeção (snapshot)
-     ├── relatorio.md            rascunho PTES, regenerado a cada escrita
-     ├── artifacts/              evidências (não saem do Kali)
-     └── .sync/notion_map.json   idempotência do sync
-                                 │
-                    ptsync --probe no bootstrap
-            ┌────────────────────┴────────────────────┐
-         ONLINE / AUTH_ERROR              BLOCKED / BLOCKED_TLS / OFFLINE
-      sync direto neste host           Kali não fala com o Notion
-      (PT_AUTOSYNC=1, systemd)         PT_AUTOSYNC=0, serviço desligado
-                                                │
-                                                ▼
-                              WSL no notebook (egress limpo)
-                              pt-drain.sh: rsync por SSH → ptsync → Notion
-                                                │
-                                                ▼
-          Notion: database "Pentests" → página do engagement
-          (linha + sub-database de Achados + bloco de resumo)
-```
-
-## Instalação (cada ambiente novo)
+O bootstrap coloca `ptstate` e `ptsync` em `~/.local/bin`, cria `~/pentest/`
+e sonda o Notion. No Kali a sonda volta bloqueada. Ele grava `PT_AUTOSYNC=0`
+e não sobe o serviço. Confira:
 
 ```bash
-cd "<pasta do projeto>"
-./pt-bootstrap.sh
+ptsync --probe
+grep PT_AUTOSYNC ~/.config/pt/env
 ```
 
-O *bootstrap* é idempotente e:
-instala os *wrappers* `ptstate`/`ptsync` em `~/.local/bin`;
-cria `~/.config/pt/` com `secrets.env` (a partir do exemplo) e os contratos dos
-agentes; cria `~/pentest/`; sonda `api.notion.com`. Se a sonda volta `ONLINE`
-ou `AUTH_ERROR`, habilita `PT_AUTOSYNC=1` (instalação nova) e o serviço
-`ptsync` no *systemd --user*. Se volta `BLOCKED`, `BLOCKED_TLS` ou `OFFLINE`,
-grava `PT_AUTOSYNC=0` e deixa o serviço desligado: o sync desse host não
-alcança o Notion, e a drenagem fica com o WSL. Um `PT_AUTOSYNC` já editado
-em rede limpa é preservado.
-
-Depois, edite `~/.config/pt/secrets.env` com o token do Notion e o `database_id`
-da base "Pentests".
-
-### Configuração do Notion
-
-1. Crie uma integração interna em `https://www.notion.so/my-integrations`.
-2. Compartilhe a database **Pentests** com essa integração.
-3. Preencha em `~/.config/pt/secrets.env`:
-   - `PT_NOTION_TOKEN` — o token `secret_...` da integração;
-   - `PT_NOTION_PENTESTS_DB` — o `database_id` da base "Pentests".
-
-No primeiro `ptsync`, o pipeline cria a linha do engagement na database, uma
-sub-database **Achados** dentro da página e um bloco de resumo no topo.
-
-## Uso
+Se um bootstrap antigo deixou o serviço ligado:
 
 ```bash
-# iniciar um engagement (torna-se o ativo; recusa se o slug já existe)
-ptstate init --coop CREDIALP --ciclo 2026-11 --tracks interno-ad,web-apis \
-  --scope 10.0.0.0/24,app.credialp.local --window "2026-11-10 a 2026-11-21"
-# regravar só metadados, preservando achados: ptstate init ... --force
-# reativar um engagement existente: ptstate use ~/pentest/CREDIALP-2026-11
+systemctl --user disable --now ptsync
+```
 
-# registrar achados
+Abra outro shell, ou mantenha o `export PATH`, para achar o `ptstate`.
+
+## 2. WSL, uma vez
+
+O token do Notion já está em `~/.config/pt/secrets.env`.
+
+```bash
+sudo apt install -y rsync openssh-client
+cd ~/ptboard
+export PATH="$HOME/.local/bin:$PATH"
+ptsync --probe
+```
+
+`ONLINE: API alcançável` quer dizer que o token foi aceito.
+
+A chave para entrar no Kali sem senha, uma vez:
+
+```bash
+[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id kali@10.0.0.5
+ssh kali@10.0.0.5 echo ok
+```
+
+O arquivo do dreno. Troque o IP e o slug quando o engagement mudar.
+
+```bash
+mkdir -p ~/.config/pt
+cat > ~/.config/pt/drain.env << 'EOF'
+PT_DRAIN_SSH=kali@10.0.0.5
+PT_DRAIN_REMOTE_DIR=/home/kali/pentest/CREDIALP-2026-12
+PT_DRAIN_LOCAL_DIR=/home/thiago/pentest-drain/CREDIALP-2026-12
+EOF
+chmod 600 ~/.config/pt/drain.env
+```
+
+`PT_DRAIN_REMOTE_DIR` é a pasta no Kali. `PT_DRAIN_LOCAL_DIR` é a cópia no
+notebook. As duas terminam no mesmo nome `<COOP>-<ciclo>`.
+
+Suba a página:
+
+```bash
+systemctl --user enable --now ptdash.service
+```
+
+Se o serviço não existir:
+
+```bash
+cd ~/ptboard
+PYTHONPATH=src python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 8731
+```
+
+A escuta em `0.0.0.0` é o que faz o navegador do Windows alcançar o WSL.
+Abra `http://127.0.0.1:8731/`.
+
+## 3. Cada engagement, no Kali
+
+```bash
+ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
+  --scope "10.0.0.0/24" --window "2026-12-08 a 2026-12-19"
+```
+
+O comando cria `~/pentest/CREDIALP-2026-12/` e deixa esse engagement ativo.
+O nome da pasta é a cooperativa em maiúsculas, um hífen e o ciclo.
+
+Se o slug já existir, o `init` recusa. Volte para ele com:
+
+```bash
+ptstate use ~/pentest/CREDIALP-2026-12
+```
+
+`--force` regrava só os metadados. Achados, hosts e todos permanecem.
+
+## 4. Cada engagement, no WSL
+
+Ajuste os dois caminhos do `drain.env` para o slug deste ciclo e puxe:
+
+```bash
+bash ~/ptboard/pt-drain.sh
+```
+
+O botão **Puxar do Kali** faz o mesmo. As evidências ficam no Kali. A decisão
+de revisão fica no notebook.
+
+## 5. Durante o teste, no Kali
+
+Três campos criam o achado. O resto entra depois, quando o texto existir.
+Um `finding set` não apaga campo que você não repetiu.
+
+```bash
 ptstate finding add --track interno-ad --sev Alta \
-  --title "LDAP channel binding não aplicado" --cwe CWE-287 \
-  --mitre TA0006/T1557.001 --host 10.0.0.10:636 \
-  --cvss "CVSS:4.0/AV:A/AC:L/..." --description "..." \
-  --etapa "Enumeração autenticada do LDAP" --pontos "10.0.0.10:636,10.0.0.11:636" \
-  --impact "..." --recommendation "..." --references "https://..." \
-  --evidence artifacts/ldeep_cb.txt \
-  --comando "ldeep ldap -u user -d dom.local -s ldaps://10.0.0.10 search"
-# não coloque -p, --password, --hashes, ntlm: nem secret_ em --comando
+  --title "Assinatura SMB não exigida"
 
-# evoluir o estado de um achado
-ptstate finding set F-0001 --status confirmado \
-  --cvss "CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
-ptstate finding show F-0001
-ptstate export --finding F-0001
+ptstate finding set F-0001 --status "em análise" \
+  --host 10.0.0.20:445 --comando "nxc smb 10.0.0.20" \
+  --description "..." --impact "..." --recommendation "..."
 
-# hosts e fatos a investigar
-ptstate host add 10.0.0.10 --hostname DC01 --os "Windows Server 2019" --roles DC,LDAP
-# segunda chamada para o mesmo IP mescla; campos omitidos são preservados
-ptstate todo add --track web-apis "Testar SSTI no parâmetro redirect de /login"
-ptstate todo set T-0003 --status "em andamento"
-ptstate todo done T-0003
-ptstate engagements
-
-# fase, resumo e sincronização
+ptstate host add 10.0.0.10 --hostname DC01 --roles DC,LDAP
+ptstate todo add --track interno-ad "Validar relay contra o FS01"
 ptstate phase --set "Em execução"
-ptstate snapshot
-ptstate status
-ptstate sync --once
 ```
 
-Cada escrita regenera `state.json` e `relatorio.md` e marca o engagement como
-pendente. Com `PT_AUTOSYNC=1` (padrão do *bootstrap* só quando a sonda volta
-`ONLINE`), a escrita também dispara um `ptsync --once` em segundo plano, sem
-bloquear o agente. No Kali da cooperativa o *bootstrap* deixa esse valor em `0`.
+Trilha: `interno-ad` ou `web-apis`.
+Severidade: `Crítica`, `Alta`, `Média`, `Baixa`, `Informativa`.
+Status: `hipótese`, `em análise`, `confirmado`, `falso-positivo`, `corrigido`.
 
-## Modelo de sincronização
-
-O agente roda no Kali da cooperativa. O `ptstate` grava o estado nesse Kali e
-não espera rede. Quem fala com o Notion é o `ptsync`, e o *bootstrap* decide
-onde ele roda a partir de `ptsync --probe`. Alcance da API da *DeepSeek* não
-implica alcance do Notion: o FortiGate filtra por domínio.
-
-| Estado | Significado | Ação |
-|---|---|---|
-| `ONLINE` | alcançável | reconcilia e limpa `dirty` |
-| `AUTH_ERROR` | alcançável, token inválido (HTTP 401) | registra e mantém `dirty`; corrija `PT_NOTION_TOKEN` |
-| `FORBIDDEN` | alcançável, integração sem acesso (HTTP 403 com corpo da API) | registra e mantém `dirty`; compartilhe a database com a integração |
-| `BLOCKED` | filtro por domínio/proxy (HTTP 403 sem corpo da API, 407 ou *reset* de SNI) | não sincroniza; o WSL drena |
-| `BLOCKED_TLS` | certificado não confiável (interceptação sem CA no *trust store*) | idem |
-| `OFFLINE` | sem rota / DNS / timeout | idem |
-
-### Caminho de produção na cooperativa: drenagem pelo SSH
-
-Topologia confirmada em engagement real: FortiGate 40F intercepta TLS e bloqueia
-`api.notion.com`. A *DeepSeek* passa (interceptada); o Notion sofre *timeout*.
-O `pt-drain.sh` roda no WSL do notebook, que tem egress limpo (CA *Google Trust
-Services*) e já alcança o Kali por SSH:
-
-1. puxa o diretório do engagement por `rsync` sobre SSH (exceto `artifacts/` e locks);
-2. roda `ptsync --once --force` sobre a cópia local;
-3. devolve `notion_map.json` ao Kali, preservando a idempotência;
-4. se o Kali não escreveu durante o ciclo, devolve `state.json` e `relatorio.md` e limpa o `dirty`.
+Para olhar, sem gravar:
 
 ```bash
-PT_DRAIN_SSH=kali@coop-kali \
-PT_DRAIN_REMOTE_DIR=/home/kali/pentest/CREDIALP-2026-11 \
-  ./pt-drain.sh            # use --loop para drenar continuamente
+ptstate finding list
+ptstate finding show F-0001
+ptstate host list
+ptstate todo list
+ptstate status
 ```
 
-Setup do drenador no WSL:
+`ptstate status` no Kali mostra pendência local. Não quer dizer que o Notion
+já recebeu o achado.
 
-1. `sudo apt install -y rsync tmux` e `./pt-bootstrap.sh` (a sonda deve voltar `ONLINE`).
-2. Token do Notion em `~/.config/pt/secrets.env` (o `database_id` já vem preenchido).
-3. Chave SSH para o Kali, para o laço não pedir senha a cada ciclo:
-   `ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && ssh-copy-id kali@<IP>`.
-4. Laço em segundo plano:
-   `tmux new -d -s drain 'PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=/home/kali/pentest/<slug> ~/"AI Pentesting"/pt-drain.sh --loop'`.
+## 6. Revisão e publicação
 
-No Kali o *bootstrap* já deixa `PT_AUTOSYNC=0` e o serviço `ptsync` desligado.
-O `ptstate` segue gravando o estado localmente; o WSL empurra para o Notion a
-cada ciclo. Como o `notion_map.json` volta para o Kali, não há duplicação se o
-sync direto voltar a funcionar. Passo a passo operacional: `MEMENTO.md`.
+1. Puxe de novo quando houver achado novo.
+2. Abra o achado. **Aplicar status** muda hipótese, confirmado ou falso-positivo.
+   Se o `drain.env` aponta para essa pasta, a mudança volta ao Kali.
+3. **Marcar revisado** registra que o texto está aceito. Ainda não publica.
+4. **Publicar este**, ou vários marcados com **Publicar selecionados**, envia
+   ao Notion.
+5. **Descartar** deixa de fora. **Segurar** devolve a rascunho.
+6. **Markdown** e **PDF** só baixam arquivo.
 
-### Sync direto
+| Decisão | Notion |
+|---|---|
+| rascunho | não envia |
+| revisado | não envia |
+| descartado | não envia |
+| publicado | cria ou atualiza a página |
 
-Quando `ptsync --probe` imprime `ONLINE`, cada escrita com `PT_AUTOSYNC=1`
-dispara `ptsync --once` em segundo plano. O serviço *systemd --user* repete a
-passada a cada 180s e **relê o engagement ativo** (`~/.config/pt/active`) a
-cada ciclo. `ptstate init` e `ptstate use` passam a valer na passada seguinte,
-sem reiniciar o serviço.
+Se o Kali alterar o achado depois da revisão, a próxima puxada mostra
+**alterado** e a decisão volta a rascunho. Leia de novo e publique outra vez.
 
-### Fallback git (opcional)
+## 7. Se a página não abrir
 
-Se não houver SSH no momento, defina `PT_SYNC_GIT_REMOTE` para o `ptsync`
-exportar o diretório (exceto `artifacts/`) a um repositório git privado.
-Desligado por padrão. Não substitui a drenagem. O campo `--comando` entra
-nesse export: não coloque senha, hash ou token nele.
-
-## Integração dos agentes
-
-Anexe aos *prompts* dos seus dois agentes no Opencode o contrato correspondente
-(`~/.config/pt/agents/pentest-interno-ad.md` e `pentest-web-apis.md`). O contrato
-instrui o agente a registrar cada achado e cada linha de investigação por meio do
-`ptstate`, em vez de manter o estado em texto livre.
-
-## Estrutura do repositório
-
+```bash
+systemctl --user status ptdash.service
+ss -ltn | grep 8731
+curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8731/
+ptsync --probe
 ```
-pyproject.toml            empacotamento (stdlib-only)
-pt-bootstrap.sh           bootstrap idempotente por ambiente
-pt-drain.sh               drenagem via SSH (contingência, roda no notebook)
-MEMENTO.md                guia operacional rápido (primeiro uso e rotina)
-src/pttools/
-  models.py               schemas casados ao formato de relatório (PTES)
-  cvss4.py                score CVSS 4.0 (tabelas do calculador FIRST)
-  config.py               paths do engagement e leitura de segredos
-  store.py                persistência append-only + projeção snapshot
-  ptstate.py              CLI invocada pelos agentes
-  notion.py               cliente REST (urllib) + detecção de MITM de TLS
-  ptsync.py               sincronizador híbrido com fallback
-agents/                   contratos de estado para os dois agentes
-config/secrets.env.example
-systemd/ptsync.service    unit systemd --user
-```
+
+O `curl` dentro do WSL responde e o Windows recusa: o serviço escutou só em
+`127.0.0.1` do Linux. Suba com `--bind 0.0.0.0 --allow-remote`.
+
+**Puxar do Kali** desabilitado: falta `PT_DRAIN_SSH` ou `PT_DRAIN_REMOTE_DIR`
+no `drain.env`. Reinicie o `ptdash` depois de editar esse arquivo.
+
+A lista curta de comandos está no `MEMENTO.md`.

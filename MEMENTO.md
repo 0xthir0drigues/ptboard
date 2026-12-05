@@ -1,95 +1,60 @@
-# Memento — pipeline de pentest (ptstate + ptsync + Notion)
+# Memento
 
-Fluxo: o estado vive no **Kali da cooperativa** (*offline-first*). Como o
-FortiGate bloqueia `api.notion.com`, a sincronização sai de um host com egress
-limpo (**WSL no notebook**), que puxa o estado por SSH e reconcilia com o Notion.
-O Notion é a camada de apresentação; o relatório PTES nasce do `relatorio.md`.
+Código: `~/ptboard` nas duas máquinas. Engagements: `~/pentest/<COOP>-<ciclo>/`.
+O Kali grava. O dashboard no WSL publica.
 
----
+## Uma vez
 
-## 1. Kali da cooperativa — uma vez por máquina
+Kali:
 
 ```bash
-cd ~/pentest/AI\ Pentesting
+cd ~/ptboard
 ./pt-bootstrap.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-A sonda neste host não alcança o Notion. O bootstrap grava `PT_AUTOSYNC=0` e
-deixa o serviço `ptsync` desligado. Bootstrap antigo ainda com o serviço ativo:
-`systemctl --user disable --now ptsync`.
-
-## 2. WSL no notebook — drenador, uma vez por máquina
+WSL:
 
 ```bash
-cd ~/"AI Pentesting"
-sudo apt install -y rsync tmux
-./pt-bootstrap.sh
+cd ~/ptboard
 export PATH="$HOME/.local/bin:$PATH"
-nano ~/.config/pt/secrets.env     # cole o token do Notion (database_id já preenchido)
-# chave SSH p/ o Kali (evita senha a cada ciclo):
-[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id kali@<IP_DO_KALI>
+ptsync --probe
+systemctl --user enable --now ptdash.service
 ```
 
-## 3. A cada novo engagement
+Navegador do Windows: `http://127.0.0.1:8731/`.
 
-No Kali:
+`~/.config/pt/drain.env` aponta o SSH do Kali e as duas pastas do engagement.
+
+## Cada engagement
+
+Kali:
+
 ```bash
-ptstate init --coop <COOP> --ciclo AAAA-MM --tracks interno-ad,web-apis \
-  --scope "<alvos>" --window "<janela>"
-```
-Slug já existente: o `init` recusa. Reativar com `ptstate use <caminho>`, ou
-regravar só metadados com `--force` (achados preservados).
-No WSL, (re)inicia o drenador apontando para o novo diretório:
-```bash
-tmux kill-session -t drain 2>/dev/null
-tmux new -d -s drain 'PT_DRAIN_SSH=kali@<IP> \
-  PT_DRAIN_REMOTE_DIR=/home/kali/pentest/<COOP>-<CICLO> \
-  ~/"AI Pentesting"/pt-drain.sh --loop'
+ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
+  --scope "10.0.0.0/24" --window "2026-12-08 a 2026-12-19"
 ```
 
-## 4. Durante o trabalho — no Kali (agentes ou manual)
+WSL: atualize o slug no `drain.env` e puxe.
 
 ```bash
-ptstate finding add --track interno-ad --sev Alta --title "..." \
-  --cwe CWE-n --mitre T#### --host IP:porta --cvss "CVSS:4.0/..." \
-  --description "..." --etapa "..." --pontos "IP:porta,IP:porta" \
-  --impact "..." --recommendation "..." --references "url" \
-  --evidence artifacts/arquivo --comando "..."
-ptstate finding set F-0001 --status confirmado
-ptstate host add 10.0.0.10 --hostname DC01 --os "Windows Server 2019" --roles DC,LDAP
-# o mesmo IP de novo mescla; campo omitido é preservado
-ptstate todo add --track web-apis "Testar SSTI em /login"
-ptstate todo set T-0001 --status "em andamento"
-ptstate todo done T-0001
-ptstate finding show F-0001
-ptstate export --finding F-0001
-ptstate engagements
+bash ~/ptboard/pt-drain.sh
+```
+
+## Durante o teste, no Kali
+
+```bash
+ptstate finding add --track interno-ad --sev Alta --title "Assinatura SMB não exigida"
+ptstate finding set F-0001 --status "em análise" --host 10.0.0.20:445 --comando "nxc smb 10.0.0.20"
+ptstate host add 10.0.0.10 --hostname DC01 --roles DC,LDAP
+ptstate todo add --track interno-ad "Validar relay contra o FS01"
 ptstate phase --set "Em execução"
-ptstate status            # resumo + pendência de sync
+ptstate status
 ```
 
-Template de falha (corpo do achado, nesta ordem): Cálculo CVSS 4.0, Descrição,
-Etapa do Teste, Pontos Afetados, Impactos, Recomendações, Referências,
-Exploração e evidências / Comando usado.
+## Publicar
 
-## 5. Verificação e diagnóstico
+No dashboard: **Puxar do Kali**, ler, **Marcar revisado**, **Publicar este**.
+Rascunho, revisado e descartado não vão para o Notion.
 
-```bash
-ptstate status                 # no Kali
-ptsync --probe                 # no WSL: deve dar ONLINE
-tmux attach -t drain           # acompanha a drenagem (Ctrl-b d para destacar)
-```
-
-Estados da sonda: `ONLINE` (sincroniza) · `BLOCKED`/`BLOCKED_TLS`/`OFFLINE`
-(aguarda/drenado) · `AUTH_ERROR` (token inválido) · `FORBIDDEN` (API no ar,
-integração sem acesso à database).
-
-## Segurança
-
-- Credenciais do alvo (domínio, máquinas) **não entram no pipeline**; o achado
-  só referencia o caminho da evidência em `artifacts/`.
-- `secrets.env` guarda apenas o token do Notion e o `database_id`; permissão 600.
-  O token vive em dois lugares: WSL (drenador) e Kali. Rotacione-o se vazar.
-- Evidências pesadas ficam em `artifacts/`; não vão para o git nem para o Notion.
+O passo a passo está no `README.md`.
