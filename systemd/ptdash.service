@@ -1,0 +1,14 @@
+[Unit]
+Description=ptdash — dashboard local de revisão do pentest
+After=network-online.target
+
+[Service]
+Type=simple
+# __REPO_PATH__ é substituído pelo pt-bootstrap.sh na instalação
+Environment="PYTHONPATH=__REPO_PATH__/src"
+ExecStart=/usr/bin/python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 8731
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -17,9 +17,10 @@ WSL:
 
 ```bash
 cd ~/ptboard
+./pt-bootstrap.sh
 export PATH="$HOME/.local/bin:$PATH"
 ptsync --probe
-systemctl --user enable --now ptdash.service
+systemctl --user status ptdash.service
 ```
 
 Navegador do Windows: `http://127.0.0.1:8731/`.
@@ -38,8 +39,11 @@ ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
 WSL: atualize o slug no `drain.env` e puxe.
 
 ```bash
+set -a; . ~/.config/pt/drain.env; set +a
 bash ~/ptboard/pt-drain.sh
 ```
+
+Ou o botão **Puxar do Kali**.
 
 ## Durante o teste, no Kali
 
@@ -51,6 +55,22 @@ ptstate todo add --track interno-ad "Validar relay contra o FS01"
 ptstate phase --set "Em execução"
 ptstate status
 ```
+
+## Fim do dia
+
+Kali: `ptstate snapshot && ptstate status`. WSL: **Puxar do Kali**.
+
+## Dia seguinte
+
+Kali:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+ptstate engagements
+ptstate status
+```
+
+WSL: `systemctl --user status ptdash.service`, abrir a página, **Puxar do Kali**.
 
 ## Publicar
 

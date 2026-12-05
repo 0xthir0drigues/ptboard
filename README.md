@@ -7,6 +7,12 @@ confirmar ou descartar. Só o achado marcado como publicado entra no Notion.
 O Kali não envia nada para a API. O código fica em `~/ptboard`. A pasta
 `~/pentest/` guarda os engagements, não o projeto.
 
+Todo shell novo, nas duas máquinas, precisa do `PATH`:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
 ## 1. Kali, uma vez
 
 ```bash
@@ -18,20 +24,12 @@ export PATH="$HOME/.local/bin:$PATH"
 
 O bootstrap coloca `ptstate` e `ptsync` em `~/.local/bin`, cria `~/pentest/`
 e sonda o Notion. No Kali a sonda volta bloqueada. Ele grava `PT_AUTOSYNC=0`
-e não sobe o serviço. Confira:
+e deixa `ptsync` e `ptdash` desligados. Confira:
 
 ```bash
 ptsync --probe
 grep PT_AUTOSYNC ~/.config/pt/env
 ```
-
-Se um bootstrap antigo deixou o serviço ligado:
-
-```bash
-systemctl --user disable --now ptsync
-```
-
-Abra outro shell, ou mantenha o `export PATH`, para achar o `ptstate`.
 
 ## 2. WSL, uma vez
 
@@ -40,11 +38,21 @@ O token do Notion já está em `~/.config/pt/secrets.env`.
 ```bash
 sudo apt install -y rsync openssh-client
 cd ~/ptboard
+chmod +x pt-bootstrap.sh
+./pt-bootstrap.sh
 export PATH="$HOME/.local/bin:$PATH"
 ptsync --probe
 ```
 
-`ONLINE: API alcançável` quer dizer que o token foi aceito.
+`ONLINE: API alcançável` quer dizer que o token foi aceito. Com a sonda
+`ONLINE`, o bootstrap instala e liga o `ptdash.service`, que escuta em
+`0.0.0.0:8731` para o navegador do Windows alcançar o WSL. Confira:
+
+```bash
+systemctl --user status ptdash.service
+```
+
+Abra `http://127.0.0.1:8731/`.
 
 A chave para entrar no Kali sem senha, uma vez:
 
@@ -54,42 +62,12 @@ ssh-copy-id kali@10.0.0.5
 ssh kali@10.0.0.5 echo ok
 ```
 
-O arquivo do dreno. Troque o IP e o slug quando o engagement mudar.
-
-```bash
-mkdir -p ~/.config/pt
-cat > ~/.config/pt/drain.env << 'EOF'
-PT_DRAIN_SSH=kali@10.0.0.5
-PT_DRAIN_REMOTE_DIR=/home/kali/pentest/CREDIALP-2026-12
-PT_DRAIN_LOCAL_DIR=/home/thiago/pentest-drain/CREDIALP-2026-12
-EOF
-chmod 600 ~/.config/pt/drain.env
-```
-
-`PT_DRAIN_REMOTE_DIR` é a pasta no Kali. `PT_DRAIN_LOCAL_DIR` é a cópia no
-notebook. As duas terminam no mesmo nome `<COOP>-<ciclo>`.
-
-Suba a página:
-
-```bash
-systemctl --user enable --now ptdash.service
-```
-
-Se o serviço não existir:
-
-```bash
-cd ~/ptboard
-PYTHONPATH=src python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 8731
-```
-
-A escuta em `0.0.0.0` é o que faz o navegador do Windows alcançar o WSL.
-Abra `http://127.0.0.1:8731/`.
-
 ## 3. Cada engagement, no Kali
 
 ```bash
 ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
   --window "2026-12-08 a 2026-12-19"
+ptstate phase --set "Em execução"
 ```
 
 O comando cria `~/pentest/CREDIALP-2026-12/` e deixa esse engagement ativo.
@@ -105,14 +83,30 @@ ptstate use ~/pentest/CREDIALP-2026-12
 
 ## 4. Cada engagement, no WSL
 
-Ajuste os dois caminhos do `drain.env` para o slug deste ciclo e puxe:
+Aponte o `drain.env` para o slug deste ciclo:
 
 ```bash
+cat > ~/.config/pt/drain.env << 'EOF'
+PT_DRAIN_SSH=kali@10.0.0.5
+PT_DRAIN_REMOTE_DIR=/home/kali/pentest/CREDIALP-2026-12
+PT_DRAIN_LOCAL_DIR=/home/thiago/pentest-drain/CREDIALP-2026-12
+EOF
+chmod 600 ~/.config/pt/drain.env
+```
+
+`PT_DRAIN_REMOTE_DIR` é a pasta no Kali. `PT_DRAIN_LOCAL_DIR` é a cópia no
+notebook. As duas terminam no mesmo nome `<COOP>-<ciclo>`. O dashboard relê
+esse arquivo a cada ação; não precisa reiniciar.
+
+Puxe pelo botão **Puxar do Kali**, ou pelo terminal:
+
+```bash
+set -a; . ~/.config/pt/drain.env; set +a
 bash ~/ptboard/pt-drain.sh
 ```
 
-O botão **Puxar do Kali** faz o mesmo. As evidências ficam no Kali. A decisão
-de revisão fica no notebook.
+O `pt-drain.sh` lê as variáveis do ambiente, por isso o `set -a` antes.
+As evidências ficam no Kali. A decisão de revisão fica no notebook.
 
 ## 5. Durante o teste, no Kali
 
@@ -129,7 +123,7 @@ ptstate finding set F-0001 --status "em análise" \
 
 ptstate host add 10.0.0.10 --hostname DC01 --roles DC,LDAP
 ptstate todo add --track interno-ad "Validar relay contra o FS01"
-ptstate phase --set "Em execução"
+ptstate todo done T-0001
 ```
 
 Trilha: `interno-ad` ou `web-apis`.
@@ -149,7 +143,45 @@ ptstate status
 `ptstate status` no Kali mostra pendência local. Não quer dizer que o Notion
 já recebeu o achado.
 
-## 6. Revisão e publicação
+## 6. Fim do dia e retomada
+
+O estado fica em disco. Fechar o notebook ou desligar o Kali não perde nada,
+e o engagement ativo (`~/.config/pt/active`) sobrevive ao reboot.
+
+Fim do dia, no Kali:
+
+```bash
+ptstate snapshot
+ptstate status
+```
+
+Fim do dia, no WSL: **Puxar do Kali** no dashboard, para o notebook levar o
+dia. Revise e publique o que já estiver pronto.
+
+Dia seguinte, no Kali:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+ptstate engagements
+ptstate status
+ptstate todo list
+```
+
+O `*` em `ptstate engagements` marca o ativo. Se não for o deste ciclo:
+`ptstate use ~/pentest/CREDIALP-2026-12`.
+
+Dia seguinte, no WSL:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+systemctl --user status ptdash.service
+```
+
+O serviço sobe sozinho com a sessão do usuário. Se o WSL foi reiniciado e o
+serviço não está ativo: `systemctl --user start ptdash.service`. Abra
+`http://127.0.0.1:8731/` e clique **Puxar do Kali**.
+
+## 7. Revisão e publicação
 
 1. Puxe de novo quando houver achado novo.
 2. Abra o achado. **Aplicar status** muda hipótese, confirmado ou falso-positivo.
@@ -170,19 +202,36 @@ já recebeu o achado.
 Se o Kali alterar o achado depois da revisão, a próxima puxada mostra
 **alterado** e a decisão volta a rascunho. Leia de novo e publique outra vez.
 
-## 7. Se a página não abrir
+No fim do engagement:
+
+```bash
+ptstate phase --set "Relatório"
+```
+
+## 8. Se a página não abrir
 
 ```bash
 systemctl --user status ptdash.service
+journalctl --user -u ptdash.service -n 50
 ss -ltn | grep 8731
 curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8731/
 ptsync --probe
+```
+
+Sem `systemd --user` no WSL, suba à mão:
+
+```bash
+cd ~/ptboard
+PYTHONPATH=src python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 8731
 ```
 
 O `curl` dentro do WSL responde e o Windows recusa: o serviço escutou só em
 `127.0.0.1` do Linux. Suba com `--bind 0.0.0.0 --allow-remote`.
 
 **Puxar do Kali** desabilitado: falta `PT_DRAIN_SSH` ou `PT_DRAIN_REMOTE_DIR`
-no `drain.env`. Reinicie o `ptdash` depois de editar esse arquivo.
+no `drain.env`.
+
+Mudou a pasta do projeto de lugar: rode `./pt-bootstrap.sh` de novo. Os
+wrappers e os units apontam para o caminho do repositório.
 
 A lista curta de comandos está no `MEMENTO.md`.

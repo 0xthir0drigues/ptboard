@@ -152,12 +152,18 @@ else
 fi
 
 # 8) serviço systemd --user -------------------------------------------------
+render_unit() {
+  # render_unit <arquivo.service> — substituição literal via Python:
+  # caminhos com '&', '#' ou espaços não quebram.
+  REPO_PATH="$REPO" python3 -c 'import os, sys; sys.stdout.write(sys.stdin.read().replace("__REPO_PATH__", os.environ["REPO_PATH"]))' \
+    < "$REPO/systemd/$1" > "$UNIT_DIR/$1"
+}
+
 install_unit() {
   UNIT_DIR="$HOME/.config/systemd/user"
   mkdir -p "$UNIT_DIR"
-  # substituição literal via Python: caminhos com '&', '#' ou espaços não quebram
-  REPO_PATH="$REPO" python3 -c 'import os, sys; sys.stdout.write(sys.stdin.read().replace("__REPO_PATH__", os.environ["REPO_PATH"]))' \
-    < "$REPO/systemd/ptsync.service" > "$UNIT_DIR/ptsync.service"
+  render_unit ptsync.service
+  render_unit ptdash.service
   systemctl --user daemon-reload
 }
 
@@ -167,13 +173,17 @@ if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/nu
     systemctl --user enable --now ptsync.service 2>/dev/null || true
     ok "serviço ptsync habilitado (systemctl --user status ptsync)"
     ok "o laço relê o engagement ativo a cada passada (ptstate use / init)"
+    systemctl --user enable --now ptdash.service 2>/dev/null || true
+    ok "dashboard ptdash habilitado em http://127.0.0.1:8731/ (systemctl --user status ptdash)"
   else
     systemctl --user disable --now ptsync.service 2>/dev/null || true
-    ok "serviço ptsync instalado e desligado — sync deste host não alcança o Notion"
+    systemctl --user disable --now ptdash.service 2>/dev/null || true
+    ok "serviços ptsync e ptdash instalados e desligados — este host não é o de revisão"
   fi
 elif [ "$NOTION_REACHABLE" = "1" ]; then
-  warn "systemd --user indisponível. Rode o sincronizador em tmux:"
+  warn "systemd --user indisponível. Rode em tmux:"
   warn "  tmux new -d -s ptsync 'PYTHONPATH=\"$REPO/src\" python3 -m pttools.ptsync --loop'"
+  warn "  tmux new -d -s ptdash 'PYTHONPATH=\"$REPO/src\" python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 8731'"
 else
   warn "systemd --user indisponível e Notion bloqueado aqui. Não suba ptsync neste host."
   warn "No WSL: PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=~/pentest/<slug> ./pt-drain.sh --loop"

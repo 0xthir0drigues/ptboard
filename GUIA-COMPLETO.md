@@ -43,7 +43,7 @@ sincroniza de lá. Esse processo no WSL é o **drenador** (`pt-drain.sh`).
 ### 3.1 Kali da cooperativa
 
 ```bash
-cd ~/pentest/AI\ Pentesting
+cd ~/ptboard
 ./pt-bootstrap.sh
 export PATH="$HOME/.local/bin:$PATH"     # ou reabra o shell
 ```
@@ -59,7 +59,7 @@ systemctl --user disable --now ptsync 2>/dev/null || true
 ### 3.2 WSL no notebook (o drenador)
 
 ```bash
-cd ~/"AI Pentesting"
+cd ~/ptboard
 sudo apt install -y rsync tmux
 ./pt-bootstrap.sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -91,7 +91,7 @@ todos preservados): `ptstate init ... --force`. Para apenas reativar:
 É **um comando só** (variáveis de ambiente na frente do script, embrulhado em tmux):
 
 ```bash
-tmux new -d -s drain 'PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=/home/kali/pentest/<COOP>-<ciclo> ~/"AI Pentesting"/pt-drain.sh --loop'
+tmux new -d -s drain 'PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=/home/kali/pentest/<COOP>-<ciclo> ~/ptboard/pt-drain.sh --loop'
 ```
 
 - `PT_DRAIN_SSH` — usuário@IP do Kali.
@@ -270,7 +270,7 @@ systemd/ptsync.service    unit systemd --user
 ptstate init --coop <COOP> --ciclo AAAA-MM --tracks interno-ad,web-apis
 
 # WSL — subir o drenador (um comando)
-tmux new -d -s drain 'PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=/home/kali/pentest/<COOP>-<ciclo> ~/"AI Pentesting"/pt-drain.sh --loop'
+tmux new -d -s drain 'PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=/home/kali/pentest/<COOP>-<ciclo> ~/ptboard/pt-drain.sh --loop'
 
 # Kali — durante o trabalho
 ptstate finding add --track <t> --sev <S> --title "..." [demais campos]
