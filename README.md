@@ -1,10 +1,11 @@
 # ptboard
 
-O Kali grava o pentest. O notebook mostra os achados e você decide o que entra
-no Notion. O código, nas duas máquinas, fica em `~/ptboard`. A pasta
+O ptboard conduz o pentest em duas máquinas. No Kali, o `ptstate` registra
+achados, hosts e o que ainda falta investigar. No notebook, o WSL copia esse
+estado por SSH e o dashboard em `http://127.0.0.1:8731/` deixa você ler,
+confirmar ou descartar. Só o achado marcado como publicado entra no Notion.
+O Kali não envia nada para a API. O código fica em `~/ptboard`. A pasta
 `~/pentest/` guarda os engagements, não o projeto.
-
-O dashboard abre no navegador do Windows em `http://127.0.0.1:8731/`.
 
 ## 1. Kali, uma vez
 
@@ -88,7 +89,7 @@ Abra `http://127.0.0.1:8731/`.
 
 ```bash
 ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
-  --scope "10.0.0.0/24" --window "2026-12-08 a 2026-12-19"
+  --window "2026-12-08 a 2026-12-19"
 ```
 
 O comando cria `~/pentest/CREDIALP-2026-12/` e deixa esse engagement ativo.

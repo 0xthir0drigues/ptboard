@@ -436,7 +436,11 @@ function hostsAndTodos() {
   const todos = (state.data?.todos || []).filter(t => t.status === "aberto" || t.status === "em andamento");
   const hostRows = hosts.map(h => `<tr><td>${esc(h.ip)}</td><td>${esc(h.hostname)}</td><td>${esc(h.os)}</td><td>${esc((h.roles || []).join(", "))}</td></tr>`).join("");
   const todoRows = todos.map(t => `<tr><td>${esc(t.id)}</td><td>${esc(t.track)}</td><td>${esc(t.status)}</td><td>${esc(t.text)}</td></tr>`).join("");
-  return `<div class="cols">
+  const redes = state.data?.engagement?.scope || [];
+  const escopo = redes.length
+    ? `<div class="block tone-cyan"><h3>Escopo (${redes.length})</h3><div class="prose">${esc(redes.join("\n"))}</div></div>`
+    : "";
+  return escopo + `<div class="cols">
     <div class="block tone-cyan"><h3>Hosts</h3><table><thead><tr><th>IP</th><th>Nome</th><th>SO</th><th>Papéis</th></tr></thead><tbody>${hostRows || "<tr><td colspan='4'>nenhum</td></tr>"}</tbody></table></div>
     <div class="block tone-violet"><h3>A investigar</h3><table><thead><tr><th>ID</th><th>Trilha</th><th>Status</th><th>Item</th></tr></thead><tbody>${todoRows || "<tr><td colspan='4'>nenhum em aberto</td></tr>"}</tbody></table></div>
   </div>`;

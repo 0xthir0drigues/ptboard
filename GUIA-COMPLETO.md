@@ -79,7 +79,7 @@ Confirme o alcance ao Notion a partir do WSL: `ptsync --probe` deve retornar `ON
 
 ```bash
 ptstate init --coop <COOP> --ciclo AAAA-MM --tracks interno-ad,web-apis \
-  --scope "<alvos>" --window "<janela>"
+  --window "<janela>"
 ```
 Isto cria `~/pentest/<COOP>-<ciclo>/` e o torna o engagement ativo. Se o slug
 já existir, o comando recusa. Para regravar só os metadados (achados, hosts e

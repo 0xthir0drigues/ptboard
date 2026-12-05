@@ -32,7 +32,7 @@ Kali:
 
 ```bash
 ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
-  --scope "10.0.0.0/24" --window "2026-12-08 a 2026-12-19"
+  --window "2026-12-08 a 2026-12-19"
 ```
 
 WSL: atualize o slug no `drain.env` e puxe.

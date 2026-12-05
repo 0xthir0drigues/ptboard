@@ -136,7 +136,7 @@ class StoreTests(unittest.TestCase):
     def test_init_refuses_duplicate_and_force_keeps_findings(self):
         first = self.run_cli(
             "init", "--coop", "COOP", "--ciclo", "2026-12",
-            "--tracks", "interno-ad", "--scope", "10.0.0.0/24",
+            "--tracks", "interno-ad",
         )
         self.assertEqual(first.returncode, 0, first.stderr)
         eng_path = self.root / "work" / "COOP-2026-12" / "engagement.json"
@@ -164,7 +164,7 @@ class StoreTests(unittest.TestCase):
 
         forced = self.run_cli(
             "init", "--coop", "COOP", "--ciclo", "2026-12",
-            "--tracks", "interno-ad", "--scope", "10.2.0.0/24", "--force",
+            "--tracks", "interno-ad", "--force",
         )
         self.assertEqual(forced.returncode, 0, forced.stderr)
         self.assertIn("regravado", forced.stdout)

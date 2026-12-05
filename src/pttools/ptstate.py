@@ -114,7 +114,7 @@ def cmd_init(args):
     tracks = _csv(args.tracks) or list(TRACKS)
     eng = Engagement(
         coop=args.coop, ciclo=args.ciclo, tracks=tracks,
-        status=args.status, scope=_csv(args.scope),
+        status=args.status, scope=[],
         exclusions=_csv(args.exclusions), window=args.window or "",
         contact=args.contact or "",
     ).validate()
@@ -133,6 +133,7 @@ def cmd_init(args):
         old = store.load_engagement()
         eng.notion_page_id = old.notion_page_id
         eng.created_at = old.created_at
+        eng.scope = old.scope
     store.save_engagement(eng)
     config.set_active(root)
     store.note_change()
@@ -413,7 +414,6 @@ def build_parser() -> argparse.ArgumentParser:
     pi.add_argument("--ciclo", required=True, help="ex.: 2026-11")
     pi.add_argument("--tracks", default="", help="csv; padrão: interno-ad,web-apis")
     pi.add_argument("--status", default="Planejamento", choices=ENGAGEMENT_STATUS)
-    pi.add_argument("--scope", default="", help="csv de alvos autorizados")
     pi.add_argument("--exclusions", default="", help="csv de exclusões")
     pi.add_argument("--window", default="", help="janela de testes")
     pi.add_argument("--contact", default="", help="contato de referência")

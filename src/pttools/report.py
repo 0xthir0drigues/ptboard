@@ -70,8 +70,12 @@ def render_report_md(snap: Dict) -> str:
     # Escopo autorizado
     L.append("## Escopo autorizado")
     L.append("")
-    L.append(f"- Alvos: {_fmt_list(eng.get('scope', []))}")
-    L.append(f"- Exclusões: {_fmt_list(eng.get('exclusions', []))}")
+    alvos = eng.get("scope") or []
+    exclusoes = eng.get("exclusions") or []
+    L.append("- Alvos:")
+    L.extend(f"  - {item}" for item in alvos) if alvos else L.append("  - —")
+    L.append("- Exclusões:")
+    L.extend(f"  - {item}" for item in exclusoes) if exclusoes else L.append("  - —")
     L.append(f"- Janela de testes: {eng.get('window', '') or '—'}")
     L.append(f"- Contato de referência: {eng.get('contact', '') or '—'}")
     L.append("")
