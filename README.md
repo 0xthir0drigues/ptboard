@@ -1,20 +1,26 @@
 # ptboard
 
-O ptboard conduz o pentest em duas máquinas. No Kali, o `ptstate` registra
-achados, hosts e o que ainda falta investigar. No notebook, o WSL copia esse
-estado por SSH e o dashboard em `http://127.0.0.1:8731/` deixa você ler,
-confirmar ou descartar. Só o achado marcado como publicado entra no Notion.
+O ptboard conduz o pentest em duas máquinas. No Kali da cooperativa, o
+`ptstate` registra achados, hosts e o que ainda falta investigar. No notebook,
+uma VM local com Kali copia esse estado por SSH e o dashboard em
+`http://<IP_DA_VM>:8731/` deixa você ler, confirmar ou descartar. Só o achado
+marcado como publicado entra no Notion.
 
-O Kali não envia nada para a API: o FortiGate da cooperativa bloqueia
-`api.notion.com`. As evidências (`artifacts/`) nunca saem do Kali.
+O Kali da cooperativa não envia nada para a API: o FortiGate da cooperativa
+bloqueia `api.notion.com`. As evidências (`artifacts/`) nunca saem do Kali.
 
 ```
-KALI (grava)                         WSL no notebook (revisa e publica)
+KALI DA COOPERATIVA (grava)              VM LOCAL no notebook (revisa e publica)
 ptstate  ->  ~/pentest/<COOP>-<ciclo>/   <-- rsync/SSH --   ptdash :8731  ->  Notion
 ```
 
 O código fica em `~/ptboard` nas duas máquinas. A pasta `~/pentest/` guarda
 os engagements, não o projeto.
+
+A VM é um host Linux comum (Kali em VMware, VirtualBox ou Hyper-V), separado
+do Kali da cooperativa. Ela precisa de duas rotas ao mesmo tempo: saída limpa
+até `api.notion.com` (fora do FortiGate da cooperativa) e alcance por SSH ao
+Kali da cooperativa. Ver a seção 1.2 para a rede.
 
 Sumário:
 
@@ -41,13 +47,13 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## 1. Instalação do zero
 
-Faça nesta ordem. O repositório é privado: só o WSL clona do GitHub. O Kali
-recebe a pasta do WSL por `rsync`, sem credencial do GitHub e sem depender de
-o FortiGate liberar o GitHub.
+Faça nesta ordem. O repositório é privado: só a VM clona do GitHub. O Kali da
+cooperativa recebe a pasta da VM por `rsync`, sem credencial do GitHub e sem
+depender de o FortiGate liberar o GitHub.
 
-### 1.1 Kali: ligar o SSH
+### 1.1 Kali da cooperativa: ligar o SSH
 
-O SSH vem desligado no Kali. O WSL precisa dele para copiar o projeto e,
+O SSH vem desligado no Kali. A VM precisa dele para copiar o projeto e,
 depois, para puxar o estado do engagement.
 
 ```bash
@@ -56,32 +62,49 @@ sudo systemctl enable --now ssh
 ip -br a
 ```
 
-Anote o IP do Kali. Os exemplos abaixo usam `kali@10.0.0.5`.
+Anote o IP do Kali da cooperativa. Os exemplos abaixo usam `kali@10.0.0.5`.
 
-### 1.2 WSL: pacotes, systemd e clone
+### 1.2 VM local: rede, pacotes, systemd e clone
+
+**Rede.** A VM é quem alcança o Notion e o Kali da cooperativa, então
+configure as duas rotas antes de seguir:
+
+- **Saída até o Notion.** A VM precisa de uma saída à internet que não passe
+  pelo FortiGate da cooperativa (é ele que bloqueia `api.notion.com`). Em NAT,
+  a VM herda a saída do host; confirme que `curl -sI https://api.notion.com`
+  responde (um código HTTP, mesmo 401/404, já indica alcance).
+- **Alcance ao Kali da cooperativa.** A VM precisa rotear até o IP do Kali
+  (ex.: `10.0.0.5`). Se o notebook chega ao Kali por meio da VPN (FortiClient),
+  a VM em NAT herda essa rota do host. Confirme com `ping 10.0.0.5` e, depois
+  da chave SSH, `ssh kali@10.0.0.5 echo ok`.
+- **Acesso do navegador do Windows ao dashboard.** O navegador do Windows
+  abre `http://<IP_DA_VM>:8731/`, então o host precisa alcançar a VM na porta
+  8731. O caminho mais simples é um adaptador *host-only* (a VM ganha um IP que
+  o Windows alcança direto); em NAT, encaminhe a porta 8731 do host para a VM.
+
+**Pacotes:**
 
 ```bash
 sudo apt update && sudo apt install -y git rsync openssh-client python3
 ```
 
-O dashboard roda como serviço do `systemd --user`. Confira se o WSL está
-com systemd ligado:
+O dashboard roda como serviço do `systemd --user`. A VM Kali tem systemd
+nativo (ao contrário do WSL, não precisa do ajuste no `wsl.conf`). Confira:
 
 ```bash
 systemctl --user status >/dev/null && echo ok
 ```
 
-Se não der `ok`, ligue o systemd e reinicie o WSL:
+Se você opera a VM por SSH e quer que o dashboard siga de pé depois de sair da
+sessão, habilite o *lingering* da sua conta:
 
 ```bash
-printf '[boot]\nsystemd=true\n' | sudo tee -a /etc/wsl.conf
+loginctl enable-linger "$USER"
 ```
 
-No PowerShell do Windows: `wsl --shutdown`. Abra o WSL de novo e repita a
-conferência.
-
-Clone dentro do Linux, não copie a pasta do Windows. Copiado do Windows, o
-`.sh` chega com CRLF e falha com `$'\r': command not found`.
+Clone dentro da VM. CRLF só é problema se você copiar a pasta de um
+compartilhamento do Windows: nesse caso o `.sh` chega com CRLF e falha com
+`$'\r': command not found`. Clonando direto na VM, não ocorre.
 
 ```bash
 gh auth login        # ou use um token pessoal quando o git pedir senha
@@ -90,7 +113,7 @@ cd ~/ptboard
 chmod +x *.sh
 ```
 
-### 1.3 WSL: token do Notion e bootstrap
+### 1.3 VM local: token do Notion e bootstrap
 
 ```bash
 ./pt-bootstrap.sh
@@ -112,18 +135,19 @@ ptsync --probe
 
 `ONLINE: API alcançável` quer dizer que o token foi aceito. Com a sonda
 `ONLINE`, o bootstrap instala e liga o `ptdash.service`, que escuta em
-`0.0.0.0:8731` para o navegador do Windows alcançar o WSL.
+`0.0.0.0:8731` para o navegador do Windows alcançar a VM.
 
 ```bash
 systemctl --user status ptdash.service
 ```
 
-Abra `http://127.0.0.1:8731/` no navegador do Windows.
+Descubra o IP da VM (`ip -br a`) e abra `http://<IP_DA_VM>:8731/` no navegador
+do Windows.
 
-O bootstrap também liga o `ptsync.service` no WSL. Sem engagement ativo nesta
+O bootstrap também liga o `ptsync.service` na VM. Sem engagement ativo nesta
 máquina, ele só espera. Quem publica é o dashboard.
 
-### 1.4 WSL: chave SSH e cópia para o Kali
+### 1.4 VM local: chave SSH e cópia para o Kali da cooperativa
 
 ```bash
 [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
@@ -135,7 +159,7 @@ rsync -az --exclude .git ~/ptboard/ kali@10.0.0.5:~/ptboard/
 O `ssh ... echo ok` tem que responder sem pedir senha. O dashboard e o
 `pt-drain.sh` não conseguem digitar senha.
 
-### 1.5 Kali: bootstrap
+### 1.5 Kali da cooperativa: bootstrap
 
 ```bash
 cd ~/ptboard
@@ -145,7 +169,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 A sonda volta `BLOCKED`, `BLOCKED_TLS` ou `OFFLINE`. É o esperado. O
 bootstrap grava `PT_AUTOSYNC=0` e deixa `ptsync` e `ptdash` desligados neste
-host. O Kali não precisa do token do Notion. Confira:
+host. O Kali da cooperativa não precisa do token do Notion. Confira:
 
 ```bash
 ptsync --probe
@@ -155,7 +179,7 @@ ptstate --help
 
 ### 1.6 Conferência final (opcional)
 
-Os testes rodam no Kali ou no WSL:
+Os testes rodam no Kali da cooperativa ou na VM:
 
 ```bash
 cd ~/ptboard
@@ -173,7 +197,7 @@ anexado. Anexe essas cópias aos prompts dos agentes. Eles registram tudo por
 
 ## 2. Atualizar o projeto
 
-WSL:
+VM local:
 
 ```bash
 cd ~/ptboard
@@ -181,7 +205,7 @@ git pull
 ./pt-bootstrap.sh
 ```
 
-Kali, a partir do WSL:
+Kali da cooperativa, a partir da VM:
 
 ```bash
 rsync -az --exclude .git ~/ptboard/ kali@10.0.0.5:~/ptboard/
@@ -192,7 +216,7 @@ O bootstrap é idempotente. Ele regrava os wrappers e os serviços, preserva
 `secrets.env` e `env`, e refaz a sonda. Rode de novo também se mover a pasta
 do projeto: os wrappers e os serviços apontam para o caminho do repositório.
 
-Depois de atualizar o WSL, reinicie o dashboard para carregar o código novo:
+Depois de atualizar a VM, reinicie o dashboard para carregar o código novo:
 
 ```bash
 systemctl --user restart ptdash.service
@@ -202,7 +226,7 @@ systemctl --user restart ptdash.service
 
 ## 3. Cada engagement
 
-### 3.1 Kali
+### 3.1 Kali da cooperativa
 
 ```bash
 ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
@@ -225,7 +249,7 @@ ptstate use ~/pentest/CREDIALP-2026-12
 Evidências vão para `~/pentest/CREDIALP-2026-12/artifacts/`. No achado entra
 só o caminho relativo, como `artifacts/nxc_smb_signing.txt`.
 
-### 3.2 WSL
+### 3.2 VM local
 
 Aponte o `drain.env` para o slug deste ciclo. Troque só as duas primeiras
 linhas:
@@ -242,8 +266,8 @@ chmod 600 ~/.config/pt/drain.env
 cat ~/.config/pt/drain.env
 ```
 
-`PT_DRAIN_REMOTE_DIR` é a pasta no Kali, sempre em caminho absoluto.
-`PT_DRAIN_LOCAL_DIR` é a cópia no notebook. O dashboard relê esse arquivo a
+`PT_DRAIN_REMOTE_DIR` é a pasta no Kali da cooperativa, sempre em caminho
+absoluto. `PT_DRAIN_LOCAL_DIR` é a cópia na VM. O dashboard relê esse arquivo a
 cada ação; não precisa reiniciar.
 
 Puxe pelo botão **Puxar do Kali**, ou pelo terminal:
@@ -263,7 +287,7 @@ bash ~/ptboard/pt-drain.sh --loop --interval 300
 
 ---
 
-## 4. Durante o teste, no Kali
+## 4. Durante o teste, no Kali da cooperativa
 
 Três campos criam o achado. O resto entra depois, quando o texto existir.
 Um `finding set` não apaga campo que você não repetiu.
@@ -330,8 +354,8 @@ ptstate todo list
 ptstate status
 ```
 
-`ptstate status` no Kali mostra pendência local. Não quer dizer que o Notion
-já recebeu o achado.
+`ptstate status` no Kali da cooperativa mostra pendência local. Não quer dizer
+que o Notion já recebeu o achado.
 
 ---
 
@@ -342,7 +366,7 @@ O engagement ativo fica em `~/.config/pt/active` e sobrevive ao reboot.
 
 ### Fim do dia
 
-Kali:
+Kali da cooperativa:
 
 ```bash
 ptstate snapshot
@@ -353,14 +377,14 @@ ptstate todo list
 O `snapshot` regenera `state.json` e `relatorio.md`. Registre como `todo` o
 que ficou pela metade, para achar no dia seguinte.
 
-WSL: **Puxar do Kali** no dashboard, para o notebook levar o dia. Revise e
+VM local: **Puxar do Kali** no dashboard, para o notebook levar o dia. Revise e
 publique o que já estiver pronto.
 
 Se deixou um `pt-drain.sh --loop` rodando, pare com Ctrl-C.
 
 ### Dia seguinte
 
-Kali:
+Kali da cooperativa:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
@@ -375,10 +399,10 @@ O `*` em `ptstate engagements` marca o ativo. Se não for o deste ciclo:
 ptstate use ~/pentest/CREDIALP-2026-12
 ```
 
-Se o IP do Kali mudou, atualize `PT_DRAIN_SSH` no `drain.env` do WSL e
-confira `ssh kali@<IP_NOVO> echo ok`.
+Se o IP do Kali da cooperativa mudou, atualize `PT_DRAIN_SSH` no `drain.env` da
+VM e confira `ssh kali@<IP_NOVO> echo ok`.
 
-WSL: abra um terminal do WSL (é o que sobe o `systemd --user`) e confira:
+VM local: abra um terminal da VM (é o que sobe o `systemd --user`) e confira:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
@@ -391,7 +415,7 @@ Se o serviço não estiver ativo:
 systemctl --user start ptdash.service
 ```
 
-Abra `http://127.0.0.1:8731/` e clique **Puxar do Kali**.
+Abra `http://<IP_DA_VM>:8731/` e clique **Puxar do Kali**.
 
 ---
 
@@ -413,12 +437,13 @@ Abra `http://127.0.0.1:8731/` e clique **Puxar do Kali**.
 | descartado | não envia |
 | publicado | cria ou atualiza a página |
 
-Se o Kali alterar o achado depois da revisão, a próxima puxada mostra
-**alterado** e a decisão volta a rascunho. Leia de novo e publique outra vez.
+Se o Kali da cooperativa alterar o achado depois da revisão, a próxima puxada
+mostra **alterado** e a decisão volta a rascunho. Leia de novo e publique outra
+vez.
 
-A decisão de revisão fica só no notebook (`.sync/review.json`). O Kali nunca
-a recebe. O mapa de páginas do Notion (`.sync/notion_map.json`) volta ao Kali
-a cada puxada, para publicar de novo sem duplicar página.
+A decisão de revisão fica só no notebook (`.sync/review.json`). O Kali da
+cooperativa nunca a recebe. O mapa de páginas do Notion (`.sync/notion_map.json`)
+volta ao Kali a cada puxada, para publicar de novo sem duplicar página.
 
 No Notion, o engagement vira uma linha na database **Pentests**, com a
 sub-database **Achados** e o corpo de cada achado nas oito seções do
@@ -428,32 +453,32 @@ template.
 
 ## 7. Encerramento do engagement
 
-Kali:
+Kali da cooperativa:
 
 ```bash
 ptstate phase --set "Relatório"
 ptstate snapshot
 ```
 
-WSL: **Puxar do Kali**, revisar e publicar o que faltar. O `relatorio.md` em
-`PT_DRAIN_LOCAL_DIR` é a base do relatório formal.
+VM local: **Puxar do Kali**, revisar e publicar o que faltar. O `relatorio.md`
+em `PT_DRAIN_LOCAL_DIR` é a base do relatório formal.
 
-Kali, quando o relatório for entregue:
+Kali da cooperativa, quando o relatório for entregue:
 
 ```bash
 ptstate phase --set "Concluído"
 ```
 
-WSL: puxe uma última vez, para a fase chegar ao notebook.
+VM local: puxe uma última vez, para a fase chegar ao notebook.
 
-As evidências seguem no Kali, em `artifacts/`. Guarde ou descarte conforme a
-política de retenção do contrato.
+As evidências seguem no Kali da cooperativa, em `artifacts/`. Guarde ou descarte
+conforme a política de retenção do contrato.
 
 ---
 
 ## 8. Referência de comandos
 
-### ptstate (Kali)
+### ptstate (Kali da cooperativa)
 
 | Comando | O que faz |
 |---|---|
@@ -484,7 +509,7 @@ age sobre outra pasta sem trocar o ativo.
 | `ptsync --once` | uma passada (publica só achados marcados como publicados) |
 | `ptsync --loop [--interval N]` | laço; é o que o `ptsync.service` roda |
 
-### Serviços (WSL)
+### Serviços (VM local)
 
 ```bash
 systemctl --user status ptdash.service
@@ -492,7 +517,7 @@ systemctl --user restart ptdash.service
 journalctl --user -u ptdash.service -n 50
 ```
 
-### Drenagem (WSL)
+### Drenagem (VM local)
 
 ```bash
 set -a; . ~/.config/pt/drain.env; set +a
@@ -507,13 +532,13 @@ bash ~/ptboard/pt-drain.sh [--loop] [--interval N]
 |---|---|---|
 | `~/ptboard/` | ambas | o código |
 | `~/.local/bin/ptstate`, `ptsync` | ambas | wrappers do bootstrap |
-| `~/.config/pt/env` | ambas | `PT_AUTOSYNC` (0 no Kali) |
-| `~/.config/pt/secrets.env` | WSL | token do Notion e database (600) |
-| `~/.config/pt/drain.env` | WSL | SSH do Kali e as duas pastas (600) |
-| `~/.config/pt/active` | Kali | engagement ativo |
+| `~/.config/pt/env` | ambas | `PT_AUTOSYNC` (0 no Kali da cooperativa) |
+| `~/.config/pt/secrets.env` | VM local | token do Notion e database (600) |
+| `~/.config/pt/drain.env` | VM local | SSH do Kali e as duas pastas (600) |
+| `~/.config/pt/active` | Kali da cooperativa | engagement ativo |
 | `~/.config/pt/agents/` | ambas | contratos dos agentes |
-| `~/pentest/<COOP>-<ciclo>/` | Kali | o engagement |
-| `~/pentest-drain/<COOP>-<ciclo>/` | WSL | cópia puxada do Kali |
+| `~/pentest/<COOP>-<ciclo>/` | Kali da cooperativa | o engagement |
+| `~/pentest-drain/<COOP>-<ciclo>/` | VM local | cópia puxada do Kali |
 | `~/.config/systemd/user/ptdash.service`, `ptsync.service` | ambas | serviços |
 
 Dentro do engagement:
@@ -524,7 +549,7 @@ Dentro do engagement:
 | `findings.jsonl`, `hosts.jsonl`, `todo.jsonl` | logs append-only |
 | `state.json` | projeção regenerável |
 | `relatorio.md` | rascunho do relatório |
-| `artifacts/` | evidências; não sai do Kali |
+| `artifacts/` | evidências; não sai do Kali da cooperativa |
 | `.sync/` | pendência, mapa do Notion, revisão, travas |
 
 Não edite os `.jsonl` nem o `state.json` à mão. Use o `ptstate`.
@@ -537,7 +562,7 @@ Variáveis opcionais:
 | `PT_HOME` | `~/.config/pt` | configuração |
 | `PT_SECRETS` | `~/.config/pt/secrets.env` | arquivo de segredos |
 | `PT_ENGAGEMENT` | — | força um engagement sem trocar o ativo |
-| `PT_AUTOSYNC` | `0` no Kali | `1` dispara `ptsync` a cada escrita |
+| `PT_AUTOSYNC` | `0` no Kali da cooperativa | `1` dispara `ptsync` a cada escrita |
 | `PT_DASH_DIRS` | — | pastas extras que o dashboard lista |
 
 ---
@@ -553,10 +578,13 @@ ss -ltn | grep 8731
 curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8731/
 ```
 
-O `curl` dentro do WSL responde e o Windows recusa: o serviço escutou só em
-`127.0.0.1` do Linux. Suba com `--bind 0.0.0.0 --allow-remote`.
+O `curl` dentro da VM responde e o Windows recusa: ou o serviço escutou só em
+`127.0.0.1` da VM (suba com `--bind 0.0.0.0 --allow-remote`), ou falta a rota do
+Windows até a VM na porta 8731 (adaptador *host-only* ou encaminhamento da porta
+8731 do host para a VM), ou o firewall da VM bloqueia a 8731 (libere com
+`sudo ufw allow 8731/tcp`).
 
-Sem `systemd --user` no WSL, suba à mão:
+Sem `systemd --user` na VM, suba à mão:
 
 ```bash
 cd ~/ptboard
@@ -566,14 +594,15 @@ PYTHONPATH=src python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 87
 | Sintoma | Causa | Correção |
 |---|---|---|
 | `ptstate: command not found` | `PATH` sem `~/.local/bin` | `export PATH="$HOME/.local/bin:$PATH"` |
-| `$'\r': command not found` | pasta copiada do Windows (CRLF) | clone no Linux ou `sed -i 's/\r$//' *.sh` |
+| `$'\r': command not found` | pasta copiada do Windows (CRLF) | clone na VM ou `sed -i 's/\r$//' *.sh` |
 | `Nenhum engagement ativo` | sem `init` ou `use` | `ptstate use ~/pentest/<slug>` |
 | `engagement já existe` | slug repetido no `init` | `ptstate use`, ou `init --force` |
 | **Puxar do Kali** desabilitado | falta `PT_DRAIN_SSH` ou `PT_DRAIN_REMOTE_DIR` | corrija o `drain.env` |
-| puxada pede senha ou falha | chave SSH ausente ou SSH desligado no Kali | `ssh-copy-id`; `sudo systemctl start ssh` no Kali |
+| puxada pede senha ou falha | chave SSH ausente ou SSH desligado no Kali da cooperativa | `ssh-copy-id`; `sudo systemctl start ssh` no Kali |
+| dashboard não abre do Windows | rota host→VM na 8731 ausente | adaptador host-only ou encaminhar a porta 8731 |
 | `ptsync --probe` = `AUTH_ERROR` | token inválido | corrija `secrets.env` |
 | `ptsync --probe` = `FORBIDDEN` | integração sem acesso à database | compartilhe a **Pentests** com a integração |
-| `BLOCKED`/`OFFLINE` no Kali | FortiGate | esperado; o WSL publica |
+| `BLOCKED`/`OFFLINE` no Kali da cooperativa | FortiGate | esperado; a VM publica |
 | achado aparece como **alterado** | mudou no Kali após a revisão | revise e publique de novo |
 
 ---
@@ -584,7 +613,7 @@ PYTHONPATH=src python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 87
   aponta para o arquivo em `artifacts/`.
 - `secrets.env` e `drain.env` ficam com permissão 600 e estão no
   `.gitignore`. Se o token vazar, revogue em https://www.notion.so/my-integrations.
-- O Kali não guarda token do Notion nem credencial do GitHub.
+- O Kali da cooperativa não guarda token do Notion nem credencial do GitHub.
 - `PT_AUTOSYNC=1` envia ao Notion a cada escrita. Mesmo assim, só achado
   marcado como publicado no dashboard sobe.
 

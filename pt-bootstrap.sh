@@ -52,7 +52,7 @@ if [ ! -f "$CFG/env" ]; then
 # Carregado pelos wrappers ptstate/ptsync.
 # PT_AUTOSYNC=1 dispara um ptsync em segundo plano a cada escrita.
 # O bootstrap grava 0 quando este host não alcança api.notion.com:
-# o Kali só registra o estado, e o WSL drena para o Notion.
+# o Kali da cooperativa só registra o estado, e a VM local drena para o Notion.
 export PT_AUTOSYNC=0
 ENV
   ok "criado $CFG/env (PT_AUTOSYNC ajustado após a sonda)"
@@ -104,7 +104,7 @@ ok "contratos dos agentes em $CFG/agents (anexe as cópias instaladas aos prompt
 
 # 7) diagnóstico de conectividade ------------------------------------------
 # ONLINE, AUTH_ERROR e FORBIDDEN alcançam a API (token ou permissão da integração).
-# BLOCKED, BLOCKED_TLS e OFFLINE: este host não sincroniza; o WSL drena.
+# BLOCKED, BLOCKED_TLS e OFFLINE: este host não sincroniza; a VM local drena.
 info "diagnóstico de conectividade com o Notion:"
 PROBE_OUT="$(PYTHONPATH="$REPO/src" python3 -m pttools.ptsync --probe 2>&1 || true)"
 printf '%s\n' "$PROBE_OUT"
@@ -148,7 +148,7 @@ if [ "$NOTION_REACHABLE" = "1" ]; then
 else
   set_autosync 0
   warn "Notion inacessível deste host ($PROBE_STATE). PT_AUTOSYNC=0."
-  warn "O Kali só grava o estado local. No WSL, suba o drenador (pt-drain.sh)."
+  warn "O Kali da cooperativa só grava o estado local. Na VM local, suba o drenador (pt-drain.sh)."
 fi
 
 # 8) serviço systemd --user -------------------------------------------------
@@ -186,11 +186,11 @@ elif [ "$NOTION_REACHABLE" = "1" ]; then
   warn "  tmux new -d -s ptdash 'PYTHONPATH=\"$REPO/src\" python3 -m pttools.ptdash --bind 0.0.0.0 --allow-remote --port 8731'"
 else
   warn "systemd --user indisponível e Notion bloqueado aqui. Não suba ptsync neste host."
-  warn "No WSL: PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=~/pentest/<slug> ./pt-drain.sh --loop"
+  warn "Na VM local: PT_DRAIN_SSH=kali@<IP> PT_DRAIN_REMOTE_DIR=~/pentest/<slug> ./pt-drain.sh --loop"
 fi
 
 if [ "$NOTION_REACHABLE" != "1" ]; then
-  PASSO4="4. Trabalhe no Kali (o estado fica local). No WSL, suba o drenador apontando para o engagement — ver MEMENTO.md."
+  PASSO4="4. Trabalhe no Kali da cooperativa (o estado fica local). Na VM local, suba o drenador apontando para o engagement — ver MEMENTO.md."
 elif grep -q '^export PT_AUTOSYNC=1$' "$CFG/env"; then
   PASSO4="4. Trabalhe normalmente; cada escrita sincroniza com o Notion (PT_AUTOSYNC=1)."
 else
@@ -202,7 +202,7 @@ cat <<FIM
 $(ok "bootstrap concluído")
 Nota: os wrappers apontam para $REPO; se mover esta pasta, rode ./pt-bootstrap.sh novamente.
 Próximos passos:
-  1. Edite  $CFG/secrets.env  (token do Notion e database_id). No Kali bloqueado o token só é necessário no WSL.
+  1. Edite  $CFG/secrets.env  (token do Notion e database_id). No Kali da cooperativa bloqueado, o token só é necessário na VM local.
   2. Inicie um engagement:
        ptstate init --coop <COOP> --ciclo $(date +%Y-%m) --tracks interno-ad,web-apis
   3. Anexe os contratos de $CFG/agents aos prompts dos seus dois agentes no Opencode.

@@ -1,11 +1,11 @@
 # Memento
 
 Código: `~/ptboard` nas duas máquinas. Engagements: `~/pentest/<COOP>-<ciclo>/`.
-O Kali grava. O dashboard no WSL publica.
+O Kali da cooperativa grava. O dashboard na VM local publica.
 
 ## Uma vez
 
-Kali:
+Kali da cooperativa:
 
 ```bash
 cd ~/ptboard
@@ -13,7 +13,7 @@ cd ~/ptboard
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-WSL:
+VM local:
 
 ```bash
 cd ~/ptboard
@@ -23,20 +23,21 @@ ptsync --probe
 systemctl --user status ptdash.service
 ```
 
-Navegador do Windows: `http://127.0.0.1:8731/`.
+Navegador do Windows: `http://<IP_DA_VM>:8731/`.
 
-`~/.config/pt/drain.env` aponta o SSH do Kali e as duas pastas do engagement.
+`~/.config/pt/drain.env` aponta o SSH do Kali da cooperativa e as duas pastas do
+engagement.
 
 ## Cada engagement
 
-Kali:
+Kali da cooperativa:
 
 ```bash
 ptstate init --coop CREDIALP --ciclo 2026-12 --tracks interno-ad,web-apis \
   --window "2026-12-08 a 2026-12-19"
 ```
 
-WSL: atualize o slug no `drain.env` e puxe.
+VM local: atualize o slug no `drain.env` e puxe.
 
 ```bash
 set -a; . ~/.config/pt/drain.env; set +a
@@ -45,7 +46,7 @@ bash ~/ptboard/pt-drain.sh
 
 Ou o botão **Puxar do Kali**.
 
-## Durante o teste, no Kali
+## Durante o teste, no Kali da cooperativa
 
 ```bash
 ptstate finding add --track interno-ad --sev Alta --title "Assinatura SMB não exigida"
@@ -58,11 +59,11 @@ ptstate status
 
 ## Fim do dia
 
-Kali: `ptstate snapshot && ptstate status`. WSL: **Puxar do Kali**.
+Kali da cooperativa: `ptstate snapshot && ptstate status`. VM local: **Puxar do Kali**.
 
 ## Dia seguinte
 
-Kali:
+Kali da cooperativa:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
@@ -70,7 +71,7 @@ ptstate engagements
 ptstate status
 ```
 
-WSL: `systemctl --user status ptdash.service`, abrir a página, **Puxar do Kali**.
+VM local: `systemctl --user status ptdash.service`, abrir a página, **Puxar do Kali**.
 
 ## Publicar
 
